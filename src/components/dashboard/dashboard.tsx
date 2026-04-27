@@ -21,6 +21,7 @@ export function Dashboard() {
     agents,
     tasks,
     setActiveConversation,
+    gatewayAvailable,
   } = useMissionControl()
 
   const navigateToPanel = useNavigateToPanel()
@@ -201,7 +202,8 @@ export function Dashboard() {
     .slice(0, 10)
 
   const recentErrorLogs = mergedRecentLogs.filter((log) => log.level === 'error').length
-  const gatewayHealthStatus = connection.isConnected ? 'good' as const : 'bad' as const
+  const isGatewayOnline = connection.isConnected || gatewayAvailable
+  const gatewayHealthStatus = isGatewayOnline ? 'good' as const : 'bad' as const
 
   const openSession = useCallback((session: any) => {
     const kind = String(session?.kind || '')
@@ -222,7 +224,8 @@ export function Dashboard() {
     logs,
     agents,
     tasks,
-    connection,
+    connection: isGatewayOnline ? { ...connection, isConnected: true } : connection,
+    gatewayAvailable,
     subscription,
     navigateToPanel,
     openSession,

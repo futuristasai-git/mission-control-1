@@ -131,6 +131,38 @@ function getConfigPath(): string | null {
   return config.openclawConfigPath || null
 }
 
+function parseCsvEnv(value: string | undefined): string[] {
+  return String(value || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function parseDisplayNameMap(value: string | undefined): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const pair of parseCsvEnv(value)) {
+    const idx = pair.indexOf('=')
+    if (idx <= 0) continue
+    const key = pair.slice(0, idx).trim()
+    const displayName = pair.slice(idx + 1).trim()
+    if (key && displayName) map.set(key, displayName)
+  }
+  return map
+}
+
+const configuredAgentIds = parseCsvEnv(process.env.MC_OPENCLAW_AGENT_IDS)
+const configuredAgentIdSet = new Set(configuredAgentIds)
+const configuredDisplayNames = parseDisplayNameMap(process.env.MC_OPENCLAW_AGENT_DISPLAY_NAMES)
+
+function shouldIncludeOpenClawAgent(agent: OpenClawAgent): boolean {
+  if (configuredAgentIdSet.size === 0) return true
+  return configuredAgentIdSet.has(agent.id)
+}
+
+function getCanonicalAgentName(agent: OpenClawAgent): string {
+  return configuredDisplayNames.get(agent.id) || agent.identity?.name || agent.name || agent.id
+}
+
 function resolveAgentWorkspacePath(workspace: string): string {
   if (isAbsolute(workspace)) return resolve(workspace)
   if (!config.openclawStateDir) {
@@ -193,7 +225,8 @@ async function readOpenClawAgents(): Promise<OpenClawAgent[]> {
   const { readFile } = require('fs/promises')
   const raw = await readFile(configPath, 'utf-8')
   const parsed = parseJsonRelaxed<any>(raw)
-  return parsed?.agents?.list || []
+  const agents = parsed?.agents?.list || []
+  return configuredAgentIdSet.size > 0 ? agents.filter(shouldIncludeOpenClawAgent) : agents
 }
 
 /** Extract MC-friendly fields from an OpenClaw agent config */
@@ -203,7 +236,7 @@ function mapAgentToMC(agent: OpenClawAgent): {
   config: any
   soul_content: string | null
 } {
-  const name = agent.identity?.name || agent.name || agent.id
+  const name = getCanonicalAgentName(agent)
   const role = agent.identity?.theme || 'agent'
   // Store the full config minus systemPrompt/soul (which can be large)
   const configData = enrichAgentConfigFromWorkspace({
@@ -246,16 +279,22 @@ export async function syncAgentsFromConfig(actor: string = 'system'): Promise<Sy
 
   const findByName = db.prepare('SELECT id, name, role, config, soul_content FROM agents WHERE name = ?')
   const insertAgent = db.prepare(`
-    INSERT INTO agents (name, role, soul_content, status, created_at, updated_at, config)
-    VALUES (?, ?, ?, 'offline', ?, ?, ?)
+    INSERT INTO agents (name, role, soul_content, status, created_at, updated_at, config, source, hidden)
+    VALUES (?, ?, ?, 'offline', ?, ?, ?, 'openclaw', 0)
   `)
   const updateAgent = db.prepare(`
-    UPDATE agents SET role = ?, config = ?, soul_content = ?, updated_at = ? WHERE name = ?
+    UPDATE agents SET role = ?, config = ?, soul_content = ?, source = 'openclaw', hidden = 0, updated_at = ? WHERE name = ?
+  `)
+  const hideStaleOpenClawAgents = db.prepare(`
+    UPDATE agents SET hidden = 1, status = 'offline', updated_at = ?
+    WHERE source = 'openclaw' AND name NOT IN (${agents.map(() => '?').join(', ') || "''"})
   `)
 
   db.transaction(() => {
+    const syncedNames: string[] = []
     for (const agent of agents) {
       const mapped = mapAgentToMC(agent)
+      syncedNames.push(mapped.name)
       const configJson = JSON.stringify(mapped.config)
       const existing = findByName.get(mapped.name) as any
 
@@ -280,6 +319,10 @@ export async function syncAgentsFromConfig(actor: string = 'system'): Promise<Sy
         results.push({ id: agent.id, name: mapped.name, action: 'created' })
         created++
       }
+    }
+
+    if (syncedNames.length > 0) {
+      hideStaleOpenClawAgents.run(now, ...syncedNames)
     }
   })()
 

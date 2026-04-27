@@ -51,6 +51,12 @@ function getSettingNumber(key: string, defaultValue: number): number {
   }
 }
 
+function envFlag(name: string, defaultValue: boolean): boolean {
+  const value = process.env[name]
+  if (value === undefined) return defaultValue
+  return !['0', 'false', 'no', 'off'].includes(value.trim().toLowerCase())
+}
+
 /** Run a database backup */
 async function runBackup(): Promise<{ ok: boolean; message: string }> {
   ensureDirExists(BACKUP_DIR)
@@ -349,7 +355,7 @@ export function initScheduler() {
     intervalMs: TICK_MS, // Every 60s — lightweight dir scan
     lastRun: null,
     nextRun: now + 15_000, // First scan 15s after startup
-    enabled: true,
+    enabled: envFlag('MC_ENABLE_LOCAL_AGENT_SYNC', true),
     running: false,
   })
 
@@ -358,7 +364,7 @@ export function initScheduler() {
     intervalMs: TICK_MS, // Every 60s — re-read openclaw.json
     lastRun: null,
     nextRun: now + 20_000, // First scan 20s after startup (after local sync)
-    enabled: true,
+    enabled: envFlag('MC_ENABLE_GATEWAY_AGENT_SYNC', true),
     running: false,
   })
 
@@ -419,7 +425,7 @@ async function tick() {
   const now = Date.now()
 
   for (const [id, task] of tasks) {
-    if (task.running || now < task.nextRun) continue
+    if (!task.enabled || task.running || now < task.nextRun) continue
 
     // Check if this task is enabled in settings (heartbeat is always enabled)
     const settingKey = id === 'auto_backup' ? 'general.auto_backup'
@@ -434,7 +440,10 @@ async function tick() {
       : id === 'recurring_task_spawn' ? 'general.recurring_task_spawn'
       : id === 'stale_task_requeue' ? 'general.stale_task_requeue'
       : 'general.agent_heartbeat'
-    const defaultEnabled = id === 'agent_heartbeat' || id === 'webhook_retry' || id === 'claude_session_scan' || id === 'skill_sync' || id === 'local_agent_sync' || id === 'gateway_agent_sync' || id === 'task_dispatch' || id === 'aegis_review' || id === 'recurring_task_spawn' || id === 'stale_task_requeue'
+    const defaultEnabled = id === 'agent_heartbeat' || id === 'webhook_retry' || id === 'claude_session_scan' || id === 'skill_sync'
+      || (id === 'local_agent_sync' && envFlag('MC_ENABLE_LOCAL_AGENT_SYNC', true))
+      || (id === 'gateway_agent_sync' && envFlag('MC_ENABLE_GATEWAY_AGENT_SYNC', true))
+      || id === 'task_dispatch' || id === 'aegis_review' || id === 'recurring_task_spawn' || id === 'stale_task_requeue'
     if (!isSettingEnabled(settingKey, defaultEnabled)) continue
 
     task.running = true

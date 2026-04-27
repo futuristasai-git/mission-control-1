@@ -125,7 +125,7 @@ const gatewayOnlyPanels = new Set([
 const adminOnlyPanels = new Set<string>([])
 
 export function NavRail() {
-  const { activeTab, connection, dashboardMode, currentUser, activeTenant, tenants, osUsers, setActiveTenant, fetchTenants, fetchOsUsers, activeProject, projects, setActiveProject, fetchProjects, sidebarExpanded, collapsedGroups, toggleSidebar, toggleGroup, defaultOrgName, interfaceMode, setInterfaceMode } = useMissionControl()
+  const { activeTab, connection, dashboardMode, gatewayAvailable, currentUser, activeTenant, tenants, osUsers, setActiveTenant, fetchTenants, fetchOsUsers, activeProject, projects, setActiveProject, fetchProjects, sidebarExpanded, collapsedGroups, toggleSidebar, toggleGroup, defaultOrgName, interfaceMode, setInterfaceMode } = useMissionControl()
   const navigateToPanel = useNavigateToPanel()
   const prefetchPanel = usePrefetchPanel()
   const tn = useTranslations('nav')
@@ -141,6 +141,7 @@ export function NavRail() {
     return key ? tn(`group.${key}`) : fallback
   }
   const isLocal = dashboardMode === 'local'
+  const isGatewayConnected = connection.isConnected || gatewayAvailable
   const isAdmin = currentUser?.role === 'admin'
   const [expandedParents, setExpandedParents] = useState<Set<string>>(new Set())
 
@@ -460,7 +461,7 @@ export function NavRail() {
           currentUser={currentUser}
           isAdmin={isAdmin}
           isLocal={isLocal}
-          isConnected={connection.isConnected}
+          isConnected={isGatewayConnected}
           tenants={tenants}
           osUsers={osUsers}
           activeTenant={activeTenant}

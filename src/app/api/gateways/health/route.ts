@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireRole } from "@/lib/auth"
 import { getDatabase } from "@/lib/db"
+import net from "node:net"
 
 function ensureGatewaysTable(db: ReturnType<typeof getDatabase>) {
   db.exec(`
@@ -155,6 +156,29 @@ function buildGatewayProbeUrl(host: string, port: number): string | null {
   return `http://${rawHost}:${port}/health`
 }
 
+function tcpProbe(host: string, port: number, timeoutMs = 2000): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const start = Date.now()
+    const socket = net.createConnection({ host, port })
+    const timer = setTimeout(() => {
+      socket.destroy()
+      reject(new Error('timeout'))
+    }, timeoutMs)
+
+    socket.once('connect', () => {
+      clearTimeout(timer)
+      const latency = Date.now() - start
+      socket.end()
+      resolve(latency)
+    })
+
+    socket.once('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+  })
+}
+
 /**
  * POST /api/gateways/health - Server-side health probe for all gateways
  * Probes gateways from the server where loopback addresses are reachable.
@@ -203,6 +227,35 @@ export async function POST(request: NextRequest) {
       const error = 'Blocked URL'
       insertLogStmt.run(gw.id, 'error', null, probedAt, error)
       results.push({ id: gw.id, name: gw.name, status: 'error', latency: null, agents: [], sessions_count: 0, error })
+      continue
+    }
+
+    if (process.env.MC_GATEWAY_HEALTH_MODE === 'tcp') {
+      try {
+        const latency = await tcpProbe(gw.host, gw.port)
+        insertLogStmt.run(gw.id, 'online', latency, probedAt, null)
+        results.push({
+          id: gw.id,
+          name: gw.name,
+          status: 'online',
+          latency,
+          agents: [],
+          sessions_count: 0,
+          gateway_version: null,
+        })
+      } catch (err: any) {
+        const errorMessage = err.message || 'connection failed'
+        insertLogStmt.run(gw.id, 'offline', null, probedAt, errorMessage)
+        results.push({
+          id: gw.id,
+          name: gw.name,
+          status: 'offline',
+          latency: null,
+          agents: [],
+          sessions_count: 0,
+          error: errorMessage,
+        })
+      }
       continue
     }
 

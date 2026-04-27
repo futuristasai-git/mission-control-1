@@ -21,6 +21,7 @@ export function BriefingBarWidget({ data }: { data: DashboardData }) {
     navigateToPanel,
     dbStats,
     agents,
+    gatewayAvailable,
   } = data
 
   const totalTokens = (claudeStats?.total_input_tokens ?? 0) + (claudeStats?.total_output_tokens ?? 0)
@@ -70,8 +71,8 @@ export function BriefingBarWidget({ data }: { data: DashboardData }) {
         )}
 
         {!isLocal && (
-          <BriefingItem dot={connection.isConnected ? 'green' : 'red'}>
-            Gateway {connection.isConnected ? 'connected' : 'disconnected'}
+          <BriefingItem dot={(connection.isConnected || gatewayAvailable) ? 'green' : 'red'}>
+            Gateway {(connection.isConnected || gatewayAvailable) ? 'connected' : 'disconnected'}
             {connection.latency != null && <span className="text-muted-foreground/60 ml-1">{connection.latency}ms</span>}
           </BriefingItem>
         )}

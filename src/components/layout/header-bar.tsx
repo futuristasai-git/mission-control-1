@@ -43,7 +43,7 @@ const QUICK_NAV_COMMANDS: Array<{ panel: string; titleKey: string; title: string
 ]
 
 export function HeaderBar() {
-  const { connection, sessions, unreadNotificationCount, activeTenant, activeProject, dashboardMode } = useMissionControl()
+  const { connection, sessions, unreadNotificationCount, activeTenant, activeProject, dashboardMode, gatewayAvailable } = useMissionControl()
   const { isConnected, reconnect } = useWebSocket()
   const navigateToPanel = useNavigateToPanel()
   const prefetchPanel = usePrefetchPanel()
@@ -321,7 +321,7 @@ export function HeaderBar() {
             </div>
           ) : null}
 
-          <ModeBadge connection={connection} onReconnect={reconnect} />
+          <ModeBadge connection={(isConnected || gatewayAvailable) ? { ...connection, isConnected: true } : connection} onReconnect={reconnect} />
         </div>
 
         {/* Center: wide command search (desktop) */}
@@ -463,7 +463,7 @@ function ModeBadge({
   connection: ConnectionStatus
   onReconnect: () => void
 }) {
-  const { dashboardMode } = useMissionControl()
+  const { dashboardMode, gatewayAvailable } = useMissionControl()
   const th = useTranslations('header')
   const isLocal = dashboardMode === 'local'
   const [showTooltip, setShowTooltip] = useState(false)
@@ -477,7 +477,7 @@ function ModeBadge({
     )
   }
 
-  const isConnected = connection.isConnected
+  const isConnected = connection.isConnected || gatewayAvailable
   const isReconnecting = !isConnected && connection.reconnectAttempts > 0
 
   let dotClass: string

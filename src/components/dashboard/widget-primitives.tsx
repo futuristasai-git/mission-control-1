@@ -43,6 +43,7 @@ export interface DashboardData {
   agents: any[]
   tasks: any[]
   connection: { isConnected: boolean; url: string; reconnectAttempts: number; latency?: number; sseConnected?: boolean }
+  gatewayAvailable: boolean
   subscription: { type: string; provider?: string; rateLimitTier?: string } | null
   navigateToPanel: (tab: string) => void
   openSession: (session: any) => void
